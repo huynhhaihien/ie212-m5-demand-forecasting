@@ -218,3 +218,25 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# ===== Đồ án IE212 =====
+# Dữ liệu: chỉ giữ README, không đẩy dữ liệu lên repo
+data/*
+!data/README.md
+*.parquet
+
+# Spark / Kafka khi chạy local
+spark-warehouse/
+checkpoints/
+metastore_db/
+derby.log
+
+# Mô hình đã huấn luyện (file lớn, để Drive hoặc Git LFS)
+models/*.txt
+models/*.pkl
+models/*.joblib
+models/*.pt
+models/*.h5
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
