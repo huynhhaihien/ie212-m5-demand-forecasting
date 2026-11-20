@@ -246,8 +246,3 @@ work/
 *.zip
 env
 m5-forecasting-accuracy/
-
-work/
-*.zip
-env
-m5-forecasting-accuracy/

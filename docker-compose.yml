@@ -1,4 +1,4 @@
-# IE212 - Spark 3.5.1 + Kafka 3.7 (KRaft, 1 broker)
+# IE212 - Spark 3.5.1 + Kafka 3.7 (KRaft, 1 broker) + Postgres 17
 # Chay:        docker compose up -d
 # May 8 GB:    docker compose --env-file .env.light up -d
 # Dung:        docker compose down
@@ -35,7 +35,7 @@ services:
     depends_on:
       - kafka
     ports:
-      - "8888:8888"   # JupyterLab: http://localhost:8888/?token=ie212
+      - "8888:8888"   # JupyterLab: http://127.0.0.1:8888/lab?token=ie212
       - "4040:4040"   # Spark UI
     environment:
       # Goi ket noi Kafka phai TRUNG phien ban Spark (3.5.1, Scala 2.12)
@@ -45,3 +45,20 @@ services:
       - ${DATA_DIR:-./data}:/data            # du lieu M5 (doc)
       - ${WORK_DIR:-./work}:/work            # Parquet, checkpoint, ket qua
       - ./:/home/jovyan/project              # code cua nhom
+
+  # Postgres (tu PR #1 cua nhom), dung luu ket qua cho dashboard
+  postgres:
+    image: postgres:17
+    container_name: retail-postgres
+    mem_limit: 512m
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: retail_forecast
+      POSTGRES_USER: retail_user
+      POSTGRES_PASSWORD: retail_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
