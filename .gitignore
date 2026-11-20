@@ -240,3 +240,14 @@ models/*.h5
 # Hệ điều hành / editor
 .DS_Store
 Thumbs.db
+
+# Bo sung (Docker, du lieu M5)
+work/
+*.zip
+env
+m5-forecasting-accuracy/
+
+work/
+*.zip
+env
+m5-forecasting-accuracy/
