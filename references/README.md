@@ -79,7 +79,16 @@ Ba DOI chính đã được đối chiếu với trường DOI nhà xuất bản
 ở bảng trên không chứng minh DOI sai. UNVERIFIED không có nghĩa là “không có
 DOI”; số trang PDF không tự trở thành pagination proceedings.
 
-## 5. Tóm tắt phương pháp ba bài chính
+## 5. Phân tích nguồn nền và ba bài chính
+
+### R1 — M5 Accuracy, nguồn nền
+
+R1 tổng kết cuộc thi dự báo doanh số bán lẻ Walmart trên các chuỗi có cấu
+trúc phân cấp. Bài mô tả benchmark, cách đánh giá dự báo điểm và WRMSSE trong
+bối cảnh M5; vì vậy đây là nền tảng để giải thích dữ liệu, bài toán và cách
+đối chiếu kết quả của IE212. Đây không phải nghiên cứu incremental learning
+và không mang mã #17 hoặc #18. Phần tóm tắt này dựa trên metadata, abstract và
+đoạn nội dung được lập chỉ mục; HTML/PDF toàn văn chưa được đọc liên tục.
 
 ### R10 — #17, Zeng et al.
 
@@ -143,25 +152,49 @@ chứng khác nhau.
 R5/R6/R7 đáp ứng số lượng **ba bài bổ sung đã xuất bản**, ngoài bộ ba chính;
 chỉ dùng mức abstract cho đến khi có quyền đọc và kiểm tra toàn văn.
 
-## 7. Đối chiếu với phương pháp nhóm dự kiến triển khai
+## 7. Khoảng trống nghiên cứu và định vị đóng góp
 
-Các cách cập nhật dưới đây là thiết kế dự kiến, chưa có kết quả thực nghiệm.
-Fine-tuning có thể là cơ chế trong incremental; replay là cách chọn dữ liệu,
-nên các thuật ngữ không mặc nhiên là các nhánh loại trừ nhau.
+Các nguồn trong danh mục giải quyết những miền và câu hỏi khác nhau. R1 tập
+trung vào dự báo doanh số bán lẻ M5 với các chuỗi phân cấp và đánh giá
+benchmark/WRMSSE. R9 nghiên cứu kết hợp đặc trưng LSTM với LightGBM trên các
+bộ dữ liệu chuỗi cung ứng, dùng thiết lập và NWRMSLE riêng. R8 khảo sát dự
+báo chứng khoán theo nhịp ngắn với hồi quy cập nhật theo mẫu và các nhánh
+Offline–Online dùng mạng sâu. R10 nghiên cứu dự báo chuỗi công nghiệp có
+phân phối thay đổi; phần hiện được xác minh mới ở mức abstract, trong đó mô
+tả replay, EWC và ensemble.
 
-| Cách cập nhật | Khởi tạo/dữ liệu | Liên hệ bài và điều cần chốt |
+Do khác biệt về dữ liệu, miền ứng dụng, horizon, thước đo và cơ chế cập nhật,
+kết quả của các bài này không tự động chuyển sang M5 hoặc chứng minh hiệu quả
+của mô hình trong IE212. Các tài liệu cung cấp những nền tảng riêng về M5,
+LightGBM/LSTM và cập nhật mô hình; chúng chưa xác lập hiệu quả của tổ hợp cụ
+thể giữa M5, Spark Batch, Kafka Streaming, LightGBM/LSTM và các chiến lược cập
+nhật dự kiến của nhóm. Đóng góp và hiệu quả của tổ hợp đó cần được đánh giá
+bằng các thí nghiệm có kiểm soát của IE212; hiện không kết luận tính mới hoặc
+ưu thế khi chưa có kết quả tương ứng.
+
+## 8. Đối chiếu với phương pháp nhóm dự kiến triển khai
+
+Các khái niệm dưới đây được phân biệt để mô tả thiết kế; bảng này không chốt
+thay nhóm cấu hình thí nghiệm cuối cùng. Fine-tuning có thể là một cơ chế
+trong incremental learning; replay có thể giữ lại dữ liệu lịch sử đại diện,
+không mặc nhiên là một chiến lược độc lập.
+
+| Cách cập nhật | Định nghĩa | Liên hệ bài và trạng thái IE212 |
 |---|---|---|
-| Huấn luyện lại toàn bộ | Mô hình mới từ đầu, toàn bộ dữ liệu hợp lệ đến mốc cập nhật | Khác huấn luyện tiếp từ checkpoint của Singh; quy định cửa sổ, seed, chi phí fit mới |
-| Fine-tuning | Khởi tạo mô hình/checkpoint cũ, tiếp tục tối ưu trên dữ liệu đã quy định | Singh huấn luyện tiếp sau phiên; chốt số vòng/epoch, phần được cập nhật và dữ liệu phát lại; chưa chứng minh fine-tuning LightGBM/M5 |
-| Incremental learning | Tích lũy kiến thức qua dữ liệu mới, cập nhật trạng thái/mô hình có sẵn | Singh cập nhật hồi quy từng mẫu; Zeng replay/EWC/ensemble ở mức abstract; chốt cơ chế và chống quên, không gọi mọi warm-start là tái lập Zeng |
-| Cố định — đối chứng | Huấn luyện một lần, chỉ dự báo | Giữ đối chứng của kế hoạch, không tự bỏ khi phân biệt ba cách cập nhật |
+| Fixed model — mô hình cố định | Giữ nguyên tham số mô hình sau khi huấn luyện; chỉ dự báo, không cập nhật | Là đối chứng được nêu trong tài liệu kế hoạch; không đồng nghĩa với một nhánh đã chạy trong checkout |
+| Full retraining — huấn luyện lại toàn bộ | Tại mốc cập nhật, huấn luyện mô hình lại bằng toàn bộ tập huấn luyện được chỉ định đến mốc đó | Cần quy định dữ liệu, cửa sổ và mốc thời gian; khác với tiếp tục từ checkpoint |
+| Fine-tuning — tinh chỉnh | Tiếp tục huấn luyện mô hình đã có bằng dữ liệu mới hoặc tập dữ liệu gần đây được chọn | Singh mô tả huấn luyện tiếp sau phiên cho nhánh Offline–Online; điều đó không chứng minh fine-tuning LightGBM trên M5 |
+| Incremental learning — học tăng dần | Mô hình/paradigm tiếp nhận quan sát mới theo thời gian, đồng thời quản lý kiến thức đã học | Singh có hồi quy tuyến tính cập nhật theo mẫu; R10 mô tả replay/EWC/ensemble ở mức abstract; không đồng nhất với mọi warm-start |
 
-Bước 9 hiện ghi **cố định / huấn luyện lại từ đầu / tiếp tục LightGBM bằng
-`init_model`**; yêu cầu làm rõ **full retraining / fine-tuning / incremental**
-không thay thế một-một cho kế hoạch. Thiết kế thí nghiệm cần quy định số nhánh
-và cơ chế cập nhật để tránh so hai nhánh giống nhau.
+Bước 9 trong tài liệu kế hoạch nêu mô hình cố định, huấn luyện lại từ đầu và
+tiếp tục LightGBM bằng `init_model`; đây là mô tả kế hoạch, chưa phải quyết
+định cuối hoặc bằng chứng các nhánh đã được triển khai. Full retraining,
+fine-tuning và incremental learning là các khái niệm khác nhau, không thay
+thế một-một cho các mục trong kế hoạch. Nhóm cần tự xác định số nhánh và quy
+tắc cập nhật; tài liệu này không suy ra quyết định cuối cùng.
 [API LightGBM chính thức](https://lightgbm.readthedocs.io/en/stable/pythonapi/lightgbm.train.html)
-chỉ xác nhận `init_model` dùng tiếp tục huấn luyện; không chứng minh tương
+chỉ xác nhận `init_model` dùng tiếp tục huấn luyện; riêng tùy chọn này không chứng minh
+cơ chế online/incremental tổng quát hoặc tương
 đương cập nhật trọng số mạng sâu, replay/EWC hay hồi quy online. Trang stable
 không xác nhận phiên bản cài hoặc runtime repository.
 
@@ -175,7 +208,7 @@ RMSSE/WRMSSE; `evaluation/data.py` chia cửa sổ theo thời gian;
 `scripts/evaluate.py` là giao diện đánh giá chung. Repository chưa triển khai
 LightGBM/LSTM/hybrid hoặc các chiến lược cập nhật mô hình.
 
-## 8. Provenance và giới hạn tái lập
+## 9. Provenance và giới hạn tái lập
 
 PDF đã dùng để đọc, không phân phối kèm repository:
 
