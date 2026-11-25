@@ -1,0 +1,2 @@
+﻿model,train_rows,val_rows,test_rows,best_iteration,test_rmse,test_mae,train_time_sec
+LightGBM_Tweedie,9158321,853720,853720,166,1.9562,0.9932,224.51
