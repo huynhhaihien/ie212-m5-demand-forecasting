@@ -1,6 +1,5 @@
-# Phuong an du phong: khong dung quay.io, chi dung Docker Hub + pip
-# Spark = PySpark 3.5.1 (khop Lab 3, Lab 4), Python 3.11
-FROM python:3.11-slim-bookworm
+# PySpark 3.5.1, Python 3.11; Java 17 is required by Spark.
+FROM python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps \
@@ -8,8 +7,11 @@ RUN apt-get update \
 
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
-RUN pip install --no-cache-dir \
-    pyspark==3.5.1 jupyterlab pandas pyarrow numpy
+COPY requirements.txt requirements.lock.txt /tmp/
+RUN pip install --no-cache-dir "pip==26.3" \
+ && pip install --no-cache-dir --retries 10 --resume-retries 10 \
+    -r /tmp/requirements.txt -r /tmp/requirements.lock.txt \
+ && pip check
 
 RUN mkdir -p /home/jovyan/project /data /work
 WORKDIR /home/jovyan
