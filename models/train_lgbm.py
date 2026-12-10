@@ -1,12 +1,21 @@
+"""
+Huan luyen LightGBM toan cuc va du bao DE QUY 28 ngay (khong ro ri du lieu).
+Chay tu thu muc goc repo: python -m models.train_lgbm
+"""
 import os
 import gc
+import sys
+import json
 import time
 import csv
-from datetime import timedelta
+import subprocess
+from pathlib import Path
 import pandas as pd
 import numpy as np
 import pyarrow.parquet as pq
 import lightgbm as lgb
+
+from evaluation.data import load_sales, load_calendar, folds
 
 FEATURE_COLS = [
     "store_idx", "dept_idx", "cat_idx", "state_idx",
@@ -48,6 +57,11 @@ STORE_MAP = {v: i for i, v in enumerate(STORES)}
 DEPT_MAP = {v: i for i, v in enumerate(DEPTS)}
 CAT_MAP = {v: i for i, v in enumerate(CATS)}
 STATE_MAP = {v: i for i, v in enumerate(STATES)}
+
+HORIZON = 28
+MAX_ROUNDS = 400
+ROUND_STEP = 25
+HISTORY_FEATURES = ["lag_7", "lag_14", "lag_28", "rolling_mean_7", "rolling_mean_28"]
 
 def export_feature_definitions(path: str):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -102,47 +116,101 @@ def load_partitioned_features(feat_dir: str, min_train_date: str = "2015-06-01")
     gc.collect()
     return pdf
 
+def history_features(history: np.ndarray) -> dict:
+    """
+    Dac trung tre/cuon cua ngay KE TIEP sau history (ma tran chuoi x ngay).
+    Cung cong thuc voi features/build_features.py.
+    """
+    return {
+        "lag_7": history[:, -7],
+        "lag_14": history[:, -14],
+        "lag_28": history[:, -28],
+        "rolling_mean_7": history[:, -7:].mean(axis=1),
+        "rolling_mean_28": history[:, -28:].mean(axis=1),
+    }
+
+def window_frames(pdf: pd.DataFrame, dates, series_ids) -> list:
+    """Moi ngay du bao mot bang, dong xep dung thu tu series_ids."""
+    by_date = dict(tuple(pdf[pdf["date"].isin(dates)].groupby("date")))
+    frames = []
+    for date in dates:
+        day = by_date[date].set_index("id").reindex(series_ids)
+        if day["sales"].isna().any():
+            raise ValueError(f"Thieu dong dac trung ngay {date.date()}")
+        frames.append(day[FEATURE_COLS].astype("float32"))
+    return frames
+
+def check_parity(frame: pd.DataFrame, history: np.ndarray):
+    """Ngay du bao dau tien chi dung so that, nen phai khop voi ket qua Spark."""
+    for name, values in history_features(history).items():
+        if not np.allclose(frame[name].to_numpy(), values, rtol=0, atol=1e-4):
+            raise ValueError(f"{name} tinh lai khong khop build_features.py")
+
+def recursive_forecast(model, frames: list, history: np.ndarray, num_iteration: int) -> np.ndarray:
+    """
+    history CHI chua doanh so that truoc ngay du bao dau tien.
+    Moi du bao duoc noi vao history de tinh dac trung cho ngay sau.
+    Cot lag/rolling co san trong frames (tinh tu so that) bi ghi de.
+    """
+    n_series, n_hist = history.shape
+    buf = np.empty((n_series, n_hist + len(frames)), dtype="float64")
+    buf[:, :n_hist] = history
+    for h, frame in enumerate(frames):
+        x = frame.copy()
+        for name, values in history_features(buf[:, :n_hist + h]).items():
+            x[name] = values.astype("float32")
+        buf[:, n_hist + h] = np.clip(model.predict(x, num_iteration=num_iteration), 0, None)
+    return buf[:, n_hist:]
+
+def rmse_of(actual, pred) -> float:
+    return float(np.sqrt(np.mean((actual - pred) ** 2)))
+
+def make_dataset(pdf: pd.DataFrame, mask) -> lgb.Dataset:
+    data = lgb.Dataset(pdf.loc[mask, FEATURE_COLS], label=pdf.loc[mask, "sales"],
+                       categorical_feature=CATEGORICAL_COLS, free_raw_data=True)
+    data.construct()
+    gc.collect()
+    return data
+
+def score(data_dir, preds_csv: Path, window: str, output_dir: Path) -> dict:
+    """Cham bang script chung scripts.evaluate (RMSE, MAE, RMSSE, WRMSSE)."""
+    subprocess.run([sys.executable, "-m", "scripts.evaluate", "--data-dir", str(data_dir),
+                    "--predictions", str(preds_csv), "--window", window,
+                    "--output-dir", str(output_dir)], check=True)
+    return json.loads((output_dir / "metrics.json").read_text(encoding="utf-8"))
+
+def write_predictions(path: Path, series_ids, dates, pred: np.ndarray):
+    pd.DataFrame({
+        "series_id": np.repeat(series_ids, len(dates)),
+        "date": np.tile(dates.strftime("%Y-%m-%d"), len(series_ids)),
+        "y_pred": pred.ravel(),
+    }).to_csv(path, index=False)
+
 def main():
     start_time = time.time()
-    feat_dir = "/work/parquet/m5_features"
-    model_out = "/home/jovyan/project/models/lgbm_model.txt"
-    def_out = "/home/jovyan/project/features/feature_definitions.csv"
-    preds_out = "/work/parquet/lgbm_test_preds.parquet"
+    root = Path(__file__).resolve().parents[1]
+    data_dir = Path(os.environ.get("M5_DATA_DIR", "/data/m5"))
+    work_dir = Path(os.environ.get("M5_WORK_DIR", "/work"))
+    feat_dir = work_dir / "parquet" / "m5_features"
+    run_dir = work_dir / f"lgbm-{time.strftime('%Y%m%d-%H%M%S')}"
+    run_dir.mkdir(parents=True)
 
-    export_feature_definitions(def_out)
+    export_feature_definitions(str(root / "features" / "feature_definitions.csv"))
+
+    metadata, sales, days = load_sales(data_dir)
+    _, dates = load_calendar(data_dir, days)
+    series_ids = metadata["series_id"].to_numpy()
+    windows = folds(days, dates)
+    val_end, val_dates = windows["validation"]    # val_end = so ngay lich su truoc validation
+    test_end, test_dates = windows["test"]
 
     print("[INFO] Loading partitioned feature Parquet via PyArrow (no JVM)...")
-    pdf = load_partitioned_features(feat_dir, min_train_date="2015-06-01")
-    print(f"[INFO] Loaded {len(pdf):,} rows cleanly into memory.")
+    pdf = load_partitioned_features(str(feat_dir), min_train_date="2015-06-01")
 
-    max_date = pdf["date"].max()
-    test_start = max_date - timedelta(days=27)
-    val_start = test_start - timedelta(days=28)
-
-    print(f"[INFO] Time split -> Train: < {val_start.date()} | Val: {val_start.date()}..{(test_start - timedelta(days=1)).date()} | Test: {test_start.date()}..{max_date.date()}")
-
-    train_mask = pdf["date"] < val_start
-    val_mask = (pdf["date"] >= val_start) & (pdf["date"] < test_start)
-    test_mask = pdf["date"] >= test_start
-
-    X_train = pdf.loc[train_mask, FEATURE_COLS]
-    y_train = pdf.loc[train_mask, "sales"]
-    X_val = pdf.loc[val_mask, FEATURE_COLS]
-    y_val = pdf.loc[val_mask, "sales"]
-
-    test_df = pdf.loc[test_mask, ["id", "item_id", "store_id", "date", "sales"]].copy()
-    X_test = pdf.loc[test_mask, FEATURE_COLS].copy()
-
-    del pdf
-    gc.collect()
-
-    print(f"[INFO] Shapes -> Train: {X_train.shape}, Val: {X_val.shape}, Test: {X_test.shape}")
-
-    dtrain = lgb.Dataset(X_train, label=y_train, categorical_feature=CATEGORICAL_COLS, free_raw_data=True)
-    dval = lgb.Dataset(X_val, label=y_val, reference=dtrain, categorical_feature=CATEGORICAL_COLS, free_raw_data=True)
-
-    del X_train, y_train, X_val, y_val
-    gc.collect()
+    val_frames = window_frames(pdf, val_dates, series_ids)
+    test_frames = window_frames(pdf, test_dates, series_ids)
+    check_parity(val_frames[0], sales[:, :val_end])
+    check_parity(test_frames[0], sales[:, :test_end])
 
     params = {
         "objective": "tweedie",
@@ -159,33 +227,65 @@ def main():
         "verbose": -1
     }
 
-    print("[INFO] Training LightGBM model...")
-    model = lgb.train(
-        params,
-        dtrain,
-        num_boost_round=400,
-        valid_sets=[dtrain, dval],
-        valid_names=["train", "valid"],
-        callbacks=[
-            lgb.early_stopping(stopping_rounds=30, verbose=True),
-            lgb.log_evaluation(period=50)
-        ]
-    )
+    # 1) Chon so cay: train < validation, cham du bao DE QUY tren validation
+    train_mask = pdf["date"] < val_dates[0]
+    train_rows = int(train_mask.sum())
+    print(f"[INFO] Stage 1: training on {train_rows:,} rows (< {val_dates[0].date()})...")
+    model = lgb.train(params, make_dataset(pdf, train_mask), num_boost_round=MAX_ROUNDS)
 
-    os.makedirs(os.path.dirname(model_out), exist_ok=True)
-    model.save_model(model_out)
-    print(f"[INFO] Saved model to {model_out}")
+    val_actual = sales[:, val_end:val_end + HORIZON]
+    scores = {}
+    for n in range(ROUND_STEP, MAX_ROUNDS + 1, ROUND_STEP):
+        pred = recursive_forecast(model, val_frames, sales[:, :val_end], n)
+        scores[n] = rmse_of(val_actual, pred)
+        print(f"[VAL] trees={n} recursive RMSE={scores[n]:.4f}")
+    best_n = min(scores, key=scores.get)
+    if best_n == MAX_ROUNDS:
+        print("[WARN] best_n cham MAX_ROUNDS, nen tang MAX_ROUNDS")
 
-    test_df["y_pred"] = np.clip(model.predict(X_test, num_iteration=model.best_iteration), 0, None)
+    val_csv = run_dir / "val_preds.csv"
+    write_predictions(val_csv, series_ids, val_dates,
+                      recursive_forecast(model, val_frames, sales[:, :val_end], best_n))
+    del model
+    gc.collect()
 
-    rmse = float(np.sqrt(np.mean((test_df["sales"] - test_df["y_pred"]) ** 2)))
-    mae = float(np.mean(np.abs(test_df["sales"] - test_df["y_pred"])))
-    elapsed = round(time.time() - start_time, 2)
+    # 2) Huan luyen lai den het validation voi best_n, roi du bao test
+    full_mask = pdf["date"] < test_dates[0]
+    full_rows = int(full_mask.sum())
+    print(f"[INFO] Stage 2: retraining {best_n} trees on {full_rows:,} rows (< {test_dates[0].date()})...")
+    dfull = make_dataset(pdf, full_mask)
+    del pdf
+    gc.collect()
+    model = lgb.train(params, dfull, num_boost_round=best_n)
 
-    print(f"[RESULT] Test RMSE: {rmse:.4f} | Test MAE: {mae:.4f} | Total time: {elapsed}s")
+    model_out = root / "models" / "lgbm_model.txt"
+    model.save_model(str(model_out))
 
-    test_df.to_parquet(preds_out, index=False)
-    print(f"[DONE] Saved test predictions to {preds_out}")
+    test_csv = run_dir / "test_preds.csv"
+    write_predictions(test_csv, series_ids, test_dates,
+                      recursive_forecast(model, test_frames, sales[:, :test_end], best_n))
+
+    val_m = score(data_dir, val_csv, "validation", run_dir / "eval-validation")
+    test_m = score(data_dir, test_csv, "test", run_dir / "eval-test")
+
+    summary = {
+        "model": "LightGBM_Tweedie_recursive",
+        "train_rows": train_rows,
+        "val_rows": val_actual.size,
+        "retrain_rows": full_rows,
+        "test_rows": len(series_ids) * HORIZON,
+        "best_iteration": best_n,
+        "val_rmse": round(val_m["rmse"], 4),
+        "val_wrmsse": round(val_m["wrmsse"], 4),
+        "test_rmse": round(test_m["rmse"], 4),
+        "test_mae": round(test_m["mae"], 4),
+        "test_rmsse": round(test_m["rmsse"], 4),
+        "test_wrmsse": round(test_m["wrmsse"], 4),
+        "train_time_sec": round(time.time() - start_time, 2),
+    }
+    pd.DataFrame([summary]).to_csv(root / "models" / "lgbm_train_summary.csv", index=False)
+    print(f"[DONE] {summary}")
+    print(f"[DONE] Predictions and metrics in {run_dir}")
 
 if __name__ == "__main__":
     main()
