@@ -1,0 +1,2 @@
+model,train_rows,val_rows,retrain_rows,test_rows,best_iteration,val_rmse,val_wrmsse,test_rmse,test_mae,test_rmsse,test_wrmsse,train_time_sec
+LightGBM_Tweedie_recursive,9158321,853720,10012041,853720,125,2.0965,0.5499,2.1329,1.0519,0.7643,0.6906,688.09

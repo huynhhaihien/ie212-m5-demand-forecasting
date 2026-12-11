@@ -1,0 +1,18 @@
+feature_name,dtype,formula_and_window,group
+store_idx,int16,Ma hoa so nguyen cua store_id (0..9),Tinh
+dept_idx,int16,Ma hoa so nguyen cua dept_id,Tinh
+cat_idx,int16,Ma hoa so nguyen cua cat_id,Tinh
+state_idx,int16,Ma hoa so nguyen cua state_id,Tinh
+wday,int16,Thu trong tuan (1..7) tu calendar,Lich
+month,int16,Thang trong nam (1..12) tu calendar,Lich
+day_of_month,int16,Ngay trong thang (1..31) tu date,Lich
+week_of_year,int16,Tuan trong nam (1..53) tu date,Lich
+has_event,int16,"1 neu event_name_1 khac null, nguoc lai 0",Lich
+snap_active,int16,Co tro cap SNAP tuong ung bang (CA/TX/WI),Lich
+sell_price,float32,Gia ban hien tai trong tuan wm_yr_wk,Gia
+price_change_7,float32,"sell_price(t) - sell_price(t-7), 0 neu thieu",Gia
+lag_7,float32,"Doanh so sales(t-7) cua cung (store_id, item_id)",Tre
+lag_14,float32,"Doanh so sales(t-14) cua cung (store_id, item_id)",Tre
+lag_28,float32,"Doanh so sales(t-28) cua cung (store_id, item_id)",Tre
+rolling_mean_7,float32,Trung binh sales tu t-7 den t-1 (dich lui 1 ngay),Cuon
+rolling_mean_28,float32,Trung binh sales tu t-28 den t-1 (dich lui 1 ngay),Cuon
