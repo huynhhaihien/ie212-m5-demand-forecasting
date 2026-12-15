@@ -10,3 +10,5 @@ nbconvert==7.17.2
 ipykernel==7.4.0
 pytest==9.2.0
 pyspark==3.5.1
+lightgbm==4.7.0
+kafka-python==3.0.13
