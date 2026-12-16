@@ -1,0 +1,5 @@
+streamlit==1.68.0
+altair==6.4.0
+numpy==2.4.6
+pandas==2.3.3
+pyarrow==23.0.1
